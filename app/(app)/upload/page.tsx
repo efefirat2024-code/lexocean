@@ -20,6 +20,7 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback((selected: File | null) => {
@@ -28,6 +29,7 @@ export default function UploadPage() {
       alert("Please upload a PDF file.");
       return;
     }
+    setError(null);
     setFile(selected);
   }, []);
 
@@ -42,39 +44,59 @@ export default function UploadPage() {
 
   const startAnalysis = useCallback(() => {
     if (!file) return;
+    setError(null);
     setStatus("analyzing");
   }, [file]);
 
   useEffect(() => {
-    if (status !== "analyzing") return;
+    if (status !== "analyzing" || !file) return;
 
+    let cancelled = false;
     let currentProgress = 0;
     const interval = setInterval(() => {
+      if (currentProgress >= 90) return;
       currentProgress += Math.random() * 8 + 4;
-      if (currentProgress >= 100) {
-        currentProgress = 100;
-        setProgress(100);
-        setStepIndex(PROGRESS_STEPS.length - 1);
-        clearInterval(interval);
-
-        window.setTimeout(() => {
-          if (file) {
-            sessionStorage.setItem("lexocean:lastFileName", file.name);
-          }
-          router.push("/analysis");
-        }, 500);
-        return;
-      }
+      currentProgress = Math.min(currentProgress, 90);
       setProgress(currentProgress);
       setStepIndex(
         Math.min(
-          PROGRESS_STEPS.length - 1,
-          Math.floor((currentProgress / 100) * PROGRESS_STEPS.length)
+          PROGRESS_STEPS.length - 2,
+          Math.floor((currentProgress / 90) * (PROGRESS_STEPS.length - 1))
         )
       );
     }, 350);
 
-    return () => clearInterval(interval);
+    (async () => {
+      const body = new FormData();
+      body.append("file", file);
+
+      try {
+        const res = await fetch("/api/analyze", { method: "POST", body });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Analysis failed.");
+        if (cancelled) return;
+
+        clearInterval(interval);
+        setProgress(100);
+        setStepIndex(PROGRESS_STEPS.length - 1);
+        sessionStorage.setItem("lexocean:lastAnalysis", JSON.stringify(data));
+
+        window.setTimeout(() => {
+          if (!cancelled) router.push("/analysis");
+        }, 500);
+      } catch (err) {
+        if (cancelled) return;
+        clearInterval(interval);
+        setError(err instanceof Error ? err.message : "Analysis failed.");
+        setStatus("idle");
+        setProgress(0);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [status, file, router]);
 
   if (status === "analyzing") {
@@ -189,6 +211,12 @@ export default function UploadPage() {
           </>
         )}
       </div>
+
+      {error && (
+        <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
 
       <div className="mt-8 flex justify-end">
         <button

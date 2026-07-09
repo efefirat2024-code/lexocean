@@ -1,11 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  type ContractAnalysis,
-  type RiskSeverity,
-  generateMockAnalysis,
-} from "@/lib/mock-analysis";
+import { useRouter } from "next/navigation";
+import type { ContractAnalysis, RiskSeverity } from "@/lib/types";
 
 const severityStyles: Record<RiskSeverity, { badge: string; label: string }> = {
   high: { badge: "bg-red-100 text-red-800", label: "High" },
@@ -94,19 +91,21 @@ function downloadReport(analysis: ContractAnalysis) {
 }
 
 export default function AnalysisPage() {
-  // sessionStorage is only available client-side, so the mock analysis is
-  // generated post-mount to avoid a server/client hydration mismatch.
+  const router = useRouter();
+  // sessionStorage is only available client-side, so the stored analysis is
+  // read post-mount to avoid a server/client hydration mismatch.
   const [analysis, setAnalysis] = useState<ContractAnalysis | null>(null);
 
   useEffect(() => {
     // Reading from an external system (sessionStorage) on mount, not derivable state.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setAnalysis(
-      generateMockAnalysis(
-        sessionStorage.getItem("lexocean:lastFileName") ?? undefined
-      )
-    );
-  }, []);
+    const stored = sessionStorage.getItem("lexocean:lastAnalysis");
+    if (!stored) {
+      router.replace("/upload");
+      return;
+    }
+    setAnalysis(JSON.parse(stored));
+  }, [router]);
 
   if (!analysis) return null;
 
